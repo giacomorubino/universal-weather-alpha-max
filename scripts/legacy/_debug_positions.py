@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Debug positions API and close weakened positions."""
+"""Debug positions API — READ-ONLY, no order placement."""
 import sys
 import json
 import time
@@ -83,77 +83,8 @@ try:
 except Exception as e:
     print(f"  Error: {e}")
 
-# ── 4. CLOSE the 3 weakened positions ──
-CLOSE_TICKERS = {
-    "KXHIGHTOKC-26MAR21-B93.5": 38,   # from user's portfolio
-    "KXHIGHTDAL-26MAR21-B90.5": 39,
-    "KXHIGHTSEA-26MAR21-B48.5": 44,
-}
-
-print()
-print("=" * 80)
-print("  CLOSING WEAKENED POSITIONS")
-print("=" * 80)
-
-for ticker, expected_qty in CLOSE_TICKERS.items():
-    # Use held qty if available, otherwise user-reported qty
-    if ticker in held:
-        qty = held[ticker]["qty"]
-    else:
-        qty = expected_qty
-        print(f"\n  WARNING: API doesn't show position for {ticker}")
-        print(f"  Using user-reported qty={qty}")
-
-    # Get current market to determine sell price
-    try:
-        mkt = client.get_market(ticker)
-        yes_bid = mkt.get("yes_bid_dollars")
-        yes_ask = mkt.get("yes_ask_dollars")
-        no_bid_str = mkt.get("no_bid_dollars")
-        no_ask_str = mkt.get("no_ask_dollars")
-
-        print(f"\n  {ticker}: qty={qty}")
-        print(f"    Market: yes_bid={yes_bid} yes_ask={yes_ask} "
-              f"no_bid={no_bid_str} no_ask={no_ask_str}")
-
-        # To sell NO: we need the NO bid price
-        # NO bid = 100 - YES ask (in cents)
-        if no_bid_str is not None:
-            no_bid_cents = int(round(float(no_bid_str) * 100))
-        elif yes_ask is not None:
-            no_bid_cents = 100 - int(round(float(yes_ask) * 100))
-        elif yes_bid is not None:
-            # Worst case: use YES bid to derive
-            no_bid_cents = 100 - int(round(float(yes_bid) * 100)) - 2  # 2c cushion
-        else:
-            print(f"    CANNOT DETERMINE PRICE — skipping")
-            continue
-
-        proceeds = qty * no_bid_cents / 100.0
-        print(f"    SELL {qty}x NO @{no_bid_cents}c → ${proceeds:.2f}")
-
-        resp = client.place_order(
-            ticker=ticker,
-            side="no",
-            action="sell",
-            count=qty,
-            price=no_bid_cents,
-            type="limit",
-        )
-        order_data = resp.get("order", {})
-        oid = order_data.get("order_id", "???")
-        status = order_data.get("status", "unknown")
-        print(f"    -> order_id={oid} status={status}")
-
-    except Exception as e:
-        print(f"    SELL FAILED: {e}")
-
-    time.sleep(0.2)
-
-# ── 5. Final balance ──
-print()
-try:
-    final_bal = client.get_balance()
-    print(f"Final balance: ${final_bal.get('balance', 0) / 100:.2f}")
-except Exception:
-    pass
+# NOTE: Hardcoded close/sell section was removed — it blindly placed sell
+# orders using stale ticker lists and fallback quantities, which caused
+# erroneous positions and real money loss on 2026-03-21.
+# Any closing of positions must be done through a script that reads LIVE
+# position data from the API and requires explicit confirmation.
