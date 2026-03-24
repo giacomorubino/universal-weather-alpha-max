@@ -17,7 +17,8 @@ from uwam.features.tmax_interpolation import quadratic_interp_peak
 
 logger = logging.getLogger(__name__)
 
-ENSEMBLE_API = "https://ensemble-api.open-meteo.com/v1/ensemble"
+ENSEMBLE_API = "https://customer-ensemble-api.open-meteo.com/v1/ensemble"
+ENSEMBLE_API_KEY = "REMOVED_API_KEY_"
 
 
 def extract_member_tmax_v3(
@@ -43,9 +44,7 @@ def extract_member_tmax_v3(
         start = (target_date - timedelta(days=1)).isoformat()
         end = (target_date + timedelta(days=1)).isoformat()
 
-        r = httpx.get(
-            ENSEMBLE_API,
-            params={
+        params = {
                 "latitude": lat,
                 "longitude": lon,
                 "hourly": "temperature_2m",
@@ -54,9 +53,11 @@ def extract_member_tmax_v3(
                 "end_date": end,
                 "models": model,
                 "timezone": timezone,
-            },
-            timeout=timeout,
-        )
+        }
+        if ENSEMBLE_API_KEY:
+            params["apikey"] = ENSEMBLE_API_KEY
+
+        r = httpx.get(ENSEMBLE_API, params=params, timeout=timeout)
         r.raise_for_status()
         data = r.json()
 

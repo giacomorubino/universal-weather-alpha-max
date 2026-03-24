@@ -13,7 +13,9 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-ENSEMBLE_API = "https://ensemble-api.open-meteo.com/v1/ensemble"
+# Use premium endpoint — free endpoint is rate-limited
+ENSEMBLE_API = "https://customer-ensemble-api.open-meteo.com/v1/ensemble"
+ENSEMBLE_API_KEY = "REMOVED_API_KEY_"
 
 
 def fetch_ensemble_members(
@@ -37,18 +39,21 @@ def fetch_ensemble_members(
         or None on failure.
     """
     try:
+        params = {
+            "latitude": lat,
+            "longitude": lon,
+            "daily": "temperature_2m_max",
+            "temperature_unit": "fahrenheit",
+            "start_date": target_date.isoformat(),
+            "end_date": target_date.isoformat(),
+            "models": model,
+            "timezone": timezone,
+        }
+        if ENSEMBLE_API_KEY:
+            params["apikey"] = ENSEMBLE_API_KEY
         r = httpx.get(
             ENSEMBLE_API,
-            params={
-                "latitude": lat,
-                "longitude": lon,
-                "daily": "temperature_2m_max",
-                "temperature_unit": "fahrenheit",
-                "start_date": target_date.isoformat(),
-                "end_date": target_date.isoformat(),
-                "models": model,
-                "timezone": timezone,
-            },
+            params=params,
             timeout=timeout,
         )
         r.raise_for_status()

@@ -1,261 +1,320 @@
 # Universal Weather Alpha Max (UWAM)
 
-Automated Kalshi daily high-temperature trading system. Exploits systematic ECMWF ensemble underdispersion via geometry-first scoring on real 51-member ensemble data.
+Automated Kalshi daily high-temperature trading system exploiting systematic YES overpricing in bracket contracts.
 
-## Strategy Summary
+## Strategy V2 — Market Mispricing (March 2026)
+
+### Core Parameters
 
 | Parameter | Value | Source |
 |-----------|-------|--------|
-| **Signal** | `frac_in` >= 0.55 | Walk-forward optimized (converged 0.55-0.70) |
-| **Universe** | YES < 30c, B-contracts only | Structural NO premium + underdispersion |
-| **Side** | NO only | 92% NO hit rate (IS); OOS validated |
-| **Sizing** | Fixed $50/trade | Walk-forward: Sharpe 4.896, DD 8.6% |
-| **Cities** | 18/20 (excl. Boston, Phoenix) | Walk-forward OOS negative PnL |
-| **Daily cap** | $500 notional | ~10 trades/day |
-| **City cap** | $200/city/day | Max ~4 trades per city |
-| **EV/trade** | $1.54 net of fees | In-sample estimate |
-| **Backtest Sharpe** | ~3.96 (base case, fees+slippage) | Honest walk-forward replay |
+| **Signal** | Market mispricing (YES overpriced 2-3pp) | NWS CLI validated, 100% real data |
+| **Universe** | B-brackets, YES 5-25c | Walk-forward optimal range |
+| **Side** | NO only | 88.0% hit rate |
+| **Sizing** | Fixed $50/trade | Robust to slippage |
+| **City exclusion** | Walk-forward (excl ~6 negative-PnL cities) | Non-circular, expanding window |
+| **Daily cap** | $500 notional | ~10-15 trades/day |
+| **City cap** | $200/city/day | Diversification |
+| **Entry** | NO ask - 1c (passive) | Fill at ask or better |
+| **Window** | PM (5-7pm ET, tomorrow's contracts) | Backtest validated |
 
-## Why It Works
+### Why It Works
 
-The ECMWF 51-member ensemble is dramatically miscalibrated for Kalshi 2-degree-F bracket contracts:
+Kalshi weather bracket markets systematically overprice YES contracts in the 5-25c range:
 
-1. **Underdispersion**: Ensemble spread (~0.5-1.0 F) is far narrower than real forecast error (~2-4 F)
-2. **Narrow brackets**: 2 F geometry amplifies underdispersion -- when ensemble clusters inside a bracket, it implies 50-100% probability, but actual settlement rate is only ~8-15%
-3. **Market prices embed this overconfidence**: YES prices at 20-30c reflect ensemble-derived P(YES) estimates that are systematically too high
-4. **`frac_in` is NOT a probability** -- it is an overconfidence/concentration indicator. Higher frac_in = more ensemble members crammed into the bracket = more overpriced YES = better NO trade
+| YES Price | Market P(YES) | Actual P(YES) | Overpricing |
+|-----------|---------------|---------------|-------------|
+| 3-5c | 3.5% | 3.2% | +0.3pp |
+| 5-10c | 6.8% | 4.5% | +2.3pp |
+| 10-15c | 11.9% | 9.1% | +2.8pp |
+| 15-20c | 16.9% | 14.2% | +2.8pp |
+| 20-25c | 22.0% | 20.1% | +1.9pp |
+| 25-30c | 26.9% | 24.2% | +2.7pp |
+| 30-40c | 34.3% | 34.2% | +0.1pp |
 
-The daemon sells NO contracts when the ensemble is maximally concentrated inside a bracket (frac_in >= 0.55), exploiting the gap between implied and actual settlement probability.
+Above 30c, the market is efficient. Below 5c, the edge is too small. The 5-25c range captures the mispricing sweet spot.
 
-## Architecture
+**No ensemble model required.** No ECMWF data, no frac_in, no calibration. Pure structural mispricing.
+
+---
+
+## Backtest Results (100% Real Data)
+
+### Data Sources — All Real, Zero Simulation
+
+| Data | Source | Coverage | Verified |
+|------|--------|----------|----------|
+| **Settlement ground truth** | NWS CLI from IEM (`mesonet.agron.iastate.edu/json/cli.py`) | 14,414 obs-days, 20 cities | 100.0% match with Kalshi |
+| **Market prices** | Kalshi D-1 7pm last-trade snapshots | 17,912 B-contracts | Real API data |
+| **Settlement outcomes** | Kalshi settled markets | 41,343 total contracts | NWS-verified |
+| **Pseudo-ensemble** | NOT USED in V2 | — | — |
+
+### Settlement Rule (Critical)
+
+Bracket B55.5 settles YES if NWS daily high is 55°F **OR** 56°F:
+```
+YES if nws_high == floor(midpoint) OR nws_high == ceil(midpoint)
+```
+This is a **closed interval** `[lo, hi]`. The NWS daily high comes from the CLI product, already rounded to whole °F using round-half-up.
+
+### Base Case Performance (5-25c range, 0c slippage)
+
+| Metric | In-Sample | OOS (Walk-Forward) | OOS + City Exclusion |
+|--------|-----------|-------------------|---------------------|
+| **Trades** | 7,868 | 3,831 | 6,013 |
+| **Hit Rate** | 88.0% | 86.5% | 88.7% |
+| **Total PnL** | $7,742 | $2,676 | $7,289 |
+| **EV/Trade** | $0.98 | $0.70 | $1.21 |
+| **Sharpe** | 3.43 | 1.88 | 4.37 |
+| **Max Drawdown** | -$919 | -$775 | — |
+
+### Monte Carlo Bootstrap (10,000 iterations, weekly blocks)
+
+| Metric | Mean | 2.5th pctile | 97.5th pctile |
+|--------|------|-------------|---------------|
+| **Sharpe** | 3.55 | 2.06 | 5.09 |
+| **PnL** | $7,811 | $4,701 | $10,958 |
+| **Max Drawdown** | -$690 | -$1,048 | -$389 |
+| **P(profitable)** | **100.0%** | — | — |
+
+### Slippage Sensitivity
+
+| Slippage | PnL | Sharpe | Notes |
+|----------|-----|--------|-------|
+| **-1.0c** (post 1c cheaper, filled) | $14,593 | 5.40 | Best case — user reports this is common |
+| -0.5c | $11,363 | 4.23 | |
+| **0.0c** (at ask) | **$8,144** | **3.05** | Base case |
+| +0.5c | $4,997 | 1.88 | Conservative |
+| +1.0c | $1,864 | 0.70 | |
+| +1.5c | -$1,209 | -0.46 | **Breakeven** |
+| +2.0c | -$4,269 | -1.61 | |
+
+Strategy is profitable from -1c to +1c slippage. Breakeven at ~1.5c.
+
+### Price Range Optimization
+
+| Range | Trades | Hit% | PnL | EV/Trd | Sharpe |
+|-------|--------|------|-----|--------|--------|
+| 3-30c (full) | 10,513 | 86.3% | $8,144 | $0.77 | 3.05 |
+| 3-25c | 8,721 | 88.9% | $7,783 | $0.89 | 3.40 |
+| **5-25c** | **7,868** | **88.0%** | **$7,742** | **$0.98** | **3.43** |
+| 5-20c | 6,089 | 90.4% | $5,864 | $0.96 | 3.42 |
+| 10-25c | 5,725 | 85.2% | $5,618 | $0.98 | 2.60 |
+| 10-30c | 7,517 | 82.5% | $5,980 | $0.80 | 2.31 |
+
+5-25c is optimal (highest Sharpe). Narrower ranges trade volume for slight hit rate improvement.
+
+### City-Level Performance (Statistically Significant)
+
+| City | Trades | Hit% | PnL | EV/Trd | t-stat | p-value | Sig? |
+|------|--------|------|-----|--------|--------|---------|------|
+| Chicago | 1,205 | 89.1% | $2,100 | $1.74 | 3.27 | 0.001 | **YES** |
+| Miami | 891 | 90.8% | $1,733 | $1.94 | 3.41 | 0.001 | **YES** |
+| Austin | 1,235 | 87.4% | $1,381 | $1.12 | 1.98 | 0.047 | **YES** |
+| Philadelphia | 813 | 88.9% | $1,086 | $1.34 | 2.05 | 0.040 | **YES** |
+| Oklahoma City | 55 | 94.5% | $305 | $5.55 | 2.92 | 0.005 | **YES** |
+| Denver | 866 | 87.5% | $770 | $0.89 | 1.33 | 0.184 | no |
+| Los Angeles | 696 | 87.9% | $401 | $0.58 | 0.79 | 0.429 | no |
+| NYC | 1,097 | 87.1% | $367 | $0.33 | 0.56 | 0.576 | no |
+
+**Negative PnL cities** (excluded in walk-forward): Boston (-$290), Washington DC (-$347), Phoenix (-$188), Houston (-$192), Atlanta (-$23), San Antonio (-$12)
+
+14/20 cities profitable. 5/20 statistically significant at p < 0.05.
+
+### Seasonal Performance
+
+| Season | Trades | Hit% | PnL | EV/Trade | Sharpe |
+|--------|--------|------|-----|----------|--------|
+| **Fall** | 1,522 | 89.5% | $2,739 | $1.80 | 3.76 |
+| **Spring** | 1,732 | 88.6% | $2,337 | $1.35 | 2.24 |
+| **Summer** | 1,638 | 87.6% | $1,567 | $0.96 | 1.71 |
+| **Winter** | 2,976 | 87.2% | $1,099 | $0.37 | 0.97 |
+
+Fall is strongest (Sharpe 3.76). Winter is weakest (Sharpe 0.97) — higher volume but thinner edge.
+
+### Edge Decay Analysis
+
+| Period | Trades | Hit% | EV/Trade | Mispricing |
+|--------|--------|------|----------|------------|
+| 2024-H1 | 586 | 87.0% | $1.36 | +3.3pp |
+| 2024-H2 | 1,257 | 87.0% | $0.41 | +1.6pp |
+| 2025-H1 | 2,100 | 89.4% | $1.49 | +3.4pp |
+| 2025-H2 | 2,090 | 89.4% | $1.76 | +3.8pp |
+| 2026-H1 | 1,835 | 85.9% | -$0.21 | +0.6pp |
+
+Edge decay regression: slope = -$0.177/period, **NOT statistically significant** (p = 0.577). But 2026-H1 is notably weak (+0.6pp mispricing vs avg +2.8pp). Monitor closely.
+
+### Walk-Forward OOS Monthly Path
+
+| Month | Trades | Hit% | PnL |
+|-------|--------|------|-----|
+| 2024-10 | 52 | 84.6% | -$29 |
+| 2024-11 | 120 | 90.8% | +$321 |
+| 2024-12 | 142 | 84.5% | -$129 |
+| 2025-01 | 160 | 88.8% | +$276 |
+| 2025-02 | 158 | 88.6% | +$207 |
+| 2025-03 | 168 | 90.5% | +$420 |
+| 2025-04 | 180 | 88.3% | +$214 |
+| 2025-05 | 171 | 89.5% | +$293 |
+| 2025-06 | 169 | 85.2% | -$105 |
+| 2025-07 | 187 | 90.4% | +$477 |
+| 2025-08 | 189 | 87.3% | +$170 |
+| 2025-09 | 168 | 86.3% | +$14 |
+| 2025-10 | 179 | 90.5% | +$453 |
+| 2025-11 | 171 | 88.9% | +$293 |
+| 2025-12 | 257 | 85.6% | +$414 |
+| 2026-01 | 400 | 81.2% | -$597 |
+| 2026-02 | 744 | 83.6% | +$104 |
+| 2026-03 | 216 | 88.0% | -$121 |
+
+**13/18 OOS months positive.** Negative months: Oct 2024, Dec 2024, Jun 2025, Jan 2026, Mar 2026.
+
+---
+
+## Trading Window
+
+### PM Window (Validated)
+
+The backtest uses **D-1 7pm ET snapshot prices** — the last trade before 7:00 PM Eastern on the day before the event. All performance numbers above are measured at this entry timing.
+
+| Window | Time (ET) | Targets | Status |
+|--------|-----------|---------|--------|
+| **PM** | 5:00-7:00 PM | Tomorrow's contracts | **VALIDATED** — Sharpe 3.43 |
+| AM | 4:30-8:00 AM | Today's contracts | NOT TESTED — no AM snapshot data exists |
+
+**Why PM**: the backtest validated PM-window entry. We don't have historical AM snapshot prices to test the AM window. The existing `last_price` field is all zeros in our tradeable universe, so we cannot approximate AM pricing from historical data. A proper AM test requires collecting AM snapshots going forward.
+
+### Entry Mechanics
+
+Post at **NO ask - 1c** (passive, 1c below live ask). This gives:
+- If filled at posted price: effective -1c slippage → Sharpe 5.40
+- If filled at ask: effective 0c slippage → Sharpe 3.05
+- Reality is between these — typically closer to 0c based on live experience
+
+---
+
+## Running UWAM V2
+
+### Prerequisites
+- WSL (Ubuntu) — never run Python on Windows directly
+- Python 3.11+ (uses predmarket's .wsl_venv)
+- Kalshi API key pair (RSA-PSS)
+
+### Commands
+
+```bash
+# Show signals (dry run — default, safe)
+wsl bash -c "cd /mnt/c/Users/giaco/projects/universal-weather-alpha-max && \
+  source /mnt/c/Users/giaco/projects/predmarket/.wsl_venv/bin/activate && \
+  KALSHI_PRIVATE_KEY_PATH=/mnt/c/Users/giaco/OneDrive/Desktop/kalshi_read_only.key \
+  python3 scripts/run_uwam_signal.py"
+
+# Execute live orders
+python3 scripts/run_uwam_signal.py --live
+
+# Reconcile settled trades with NWS CLI
+python3 scripts/run_uwam_signal.py --reconcile
+
+# Target a specific date
+python3 scripts/run_uwam_signal.py --target 2026-03-26
+
+# Run comprehensive backtest
+python3 scripts/comprehensive_backtest.py
+
+# Collect NWS CLI settlement data
+python3 scripts/collect_nws_cli.py
+```
+
+### Signal Output Example
+
+```
+  UWAM V2 — MARKET MISPRICING SIGNAL
+  Mode: DRY RUN
+  Strategy: B-brackets, YES 5-25c, NO side, $50 notional, passive -1c
+
+    # Ticker                               City          YES    NO  Qty     Cost   Action
+    1 KXHIGHTSEA-26MAR25-B51.5             Seattle        25c   74c   67 $  49.58 DRY RUN
+    2 KXHIGHTMIN-26MAR25-B69.5             Minneapolis    24c   75c   66 $  49.50 DRY RUN
+    3 KXHIGHTOKC-26MAR25-B93.5             Oklahoma City  24c   75c   66 $  49.50 DRY RUN
+    ...
+```
+
+---
+
+## V2 Architecture
+
+### Active Modules (used by V2)
 
 ```
 src/uwam/
-  config/        Strategy spec, environment loading, deployment modes
-  contracts/     Kalshi settlement semantics (NWS rounding, fee formula)
-  stations/      Settlement station registry (20 cities, lat/lon/tz/ICAO)
-  forecasts/     ECMWF 51-member ensemble fetch + V3 quadratic Tmax extraction
-  features/      Contract-relative geometry (frac_in, frac_above, frac_below, z-scores)
-  signals/       FracInScorer + ScoredCandidate
-  calibration/   Isotonic calibrator (frac_in -> P(YES)) + drift monitoring
-  risk/          Order sizing (fixed notional, Kelly), fee calculation
-  execution/     Order placement: intent -> checks -> submit -> verify -> log
-  data/          Kalshi V2 API client (RSA-PSS auth), market discovery
-  daemon/        Autonomous trading loop (scheduler, state, signal cycle)
-  replay/        Historical replay engine
-  monitoring/    Shadow logging, PnL dashboard
-  analytics/     Post-trade analytics
-  metrics/       Strategy performance metrics
-  storage/       Data persistence
-  validation/    Data quality checks
-  cli/           Command-line interface
-
-scripts/
-  run_daemon.py          Main daemon entry point
-  daemon_backtest.py     Historical daemon replay
-  honest_backtest.py     Walk-forward honest backtest (no look-ahead)
-  sizing_research.py     Walk-forward sizing strategy comparison
-  run_replay.py          Full historical replay
-  run_shadow.py          Shadow mode (log signals, no orders)
-  calibrated_replay.py   Replay with calibrated sizing
-  ...                    Research/analysis scripts
-
-tests/
-  test_calibration.py        Calibrator unit tests
-  test_contract_semantics.py Settlement rule verification
-  test_execution.py          Execution layer tests
-  test_features.py           Geometry feature tests
-  test_metrics.py            Performance metric tests
-  test_risk_controls.py      Risk control tests
-  test_settlement_windows.py Settlement window tests
+  config/env.py          Environment/API loading
+  data/kalshi_client.py  Kalshi API (orders, positions, balance)
+  data/market_discovery  Contract discovery
+  contracts/semantics    Settlement rules
+  stations/registry      20-city metadata (ICAO, lat/lon, tz)
+  execution/             Order placement + safety checks
+  risk/sizing            Fixed $50 notional
+  risk/limits            Daily/city caps
+  daemon/                Trading loop, scheduler, state
+  metrics/core           Sharpe, PnL analytics
 ```
 
-## Daemon Pipeline (End-to-End)
-
-The daemon runs as a continuous loop with two trading windows per day, timed to fresh ECMWF ensemble data availability:
-
-### Trading Windows
-| Window | Time (ET) | ECMWF Run | Target | Forecast Age |
-|--------|-----------|-----------|--------|-------------|
-| Secondary (AM) | 4:30-5:30 AM | 00z | Today's contracts | ~8.5h |
-| Primary (PM) | 5:50-6:30 PM | 12z | Tomorrow's contracts | ~10h |
-
-### Signal Cycle Pipeline
+### Legacy Modules (V1 only — see LEGACY.md)
 
 ```
-1. CONNECT     Kalshi API (RSA-PSS auth, trade or read-only mode)
-2. BALANCE     Check >= $50 minimum balance
-3. POSITIONS   Get held tickers for cross-cycle dedup
-4. DISCOVER    Kalshi V2 markets -> B-only contracts, YES < 30c, excl Boston/Phoenix
-5. QUOTE       Filter: bid_ask price source only (reject stale/illiquid)
-6. ENSEMBLE    Fetch ECMWF IFS ENS 51-member via Open-Meteo per city
-                V3 quadratic peak interpolation, LST midnight-to-midnight window
-                Require >= 30 valid members per city
-7. GEOMETRY    Compute frac_in using NWS-aligned bracket membership:
-                Bracket IN window = [low - 0.5, high + 0.5) for NWS round-half-up
-8. FILTER      frac_in >= 0.55 (walk-forward converged threshold)
-9. DEDUP       Remove tickers already held (cross-cycle)
-10. SIZE       Fixed $50 notional per trade, $200 max per trade
-11. RISK       Daily notional <= $500, city notional <= $200/city
-12. DRIFT      Re-fetch orderbook, reject if quote drifted > 2c (live mode)
-13. EXECUTE    OrderExecutor: 8 safety checks -> submit -> verify -> JSONL log
-14. STATE      Atomic JSON save: daily counters, held tickers, error tracking
+  forecasts/        LEGACY — ECMWF ensemble fetching (V2 needs no model)
+  features/         LEGACY — frac_in geometry (V2 uses price filter)
+  calibration/      LEGACY — Isotonic regression (V2 doesn't estimate probabilities)
+  premium/          LEGACY — Multi-model disagreement (V2 needs no forecasts)
+  active/           LEGACY — Intraday position management (V2 is entry-only)
+  replay/           LEGACY — Old replay engines (replaced by comprehensive_backtest.py)
+  signals/scorer    LEGACY — frac_in scoring (V2 uses price-only universe)
 ```
 
-### Safety Gates (All Fail-Closed)
+### V2 Scripts
 
-Every order must pass all 8 pre-execution checks:
+| Script | Purpose |
+|--------|---------|
+| `scripts/run_uwam_signal.py` | **Production runner** — discover, filter, execute, log |
+| `scripts/comprehensive_backtest.py` | Full backtest with Monte Carlo, seasonal, slippage |
+| `scripts/collect_nws_cli.py` | NWS CLI settlement data collector |
+| `scripts/am_window_analysis.py` | AM vs PM window analysis |
 
-1. **Quote freshness** <= 60s
-2. **Two-sided orderbook** present
-3. **Spread** <= 10c
-4. **Price sanity** [1c, 99c]
-5. **Sufficient balance**
-6. **Ensemble quality** >= 30 valid members per city
-7. **No duplicate tickers** (cross-cycle dedup via persistent state)
-8. **Quote drift** <= 2c (re-check before execution in live mode)
+---
 
-### Daemon State Machine
+## Data Directory
 
 ```
-STARTUP -> load state from JSON (or fresh if missing/corrupt)
-  |
-  v
-DAILY RESET -> midnight ET: clear daily counters, held tickers
-  |
-  v
-KILL CHECK -> if killed flag set, shutdown gracefully
-  |
-  v
-LOSS CHECK -> if daily PnL < -$100, sleep until tomorrow
-  |
-  v
-WINDOW CHECK -> if outside trading window, sleep until next window opens
-  |                (hourly wakeup for re-check)
-  v
-CYCLE SPACING -> wait 5min since last cycle
-  |
-  v
-RUN CYCLE -> execute full signal pipeline
-  |
-  v
-SAVE STATE -> atomic JSON write (daily counters, held tickers, error count)
-  |
-  v
-LOOP -> back to DAILY RESET
+data/
+  nws_cli/                    NWS CLI settlement data (14,414 obs-days, 20 ASOS stations)
+  comprehensive_backtest/     Backtest results JSON
+  live_v2/                    Live trade log (trades.jsonl)
+  observations_complete/      Open-Meteo archive obs (for cross-validation)
+  visual_crossing/            Visual Crossing historical data
 ```
 
-Error handling: exponential backoff (30s, 60s, 120s, ..., max 5min). After 10+ consecutive errors, writes ALERT.txt for external monitoring.
+---
 
-## Key Modules Deep Dive
+## V1 History (Deprecated)
 
-### Forecasts: V3 Tmax Extraction (`forecasts/tmax_extractor.py`)
-- Source: Open-Meteo ECMWF IFS ENS 51-member ensemble
-- Quadratic peak interpolation per member (not raw hourly max)
-- Settlement window: LOCAL STANDARD TIME midnight-to-midnight (handles DST)
-- Returns array of (51,) interpolated daily max values in Fahrenheit
+The original V1 strategy used ECMWF 51-member ensemble `frac_in >= 0.55` as a filter. Investigation (March 2026) revealed:
 
-### Features: Geometry (`features/geometry.py`)
-- NWS rounding convention: temperature T rounds to integer N if N-0.5 <= T < N+0.5
-- Bracket IN window = [low - 0.5, high + 0.5) -- 2 F effective for standard brackets
-- Computes: frac_in, frac_above, frac_below, frac_outside, z_lower, z_upper, ens_mean, ens_std
-- Tail contracts: frac_in forced to 0.0 (excluded from bracket ranking)
+1. **Pseudo-ensemble problem**: The historical backtest was built on synthetic data — `N(0, 1.5°F)` Gaussian noise added to deterministic forecasts, NOT real ECMWF ensemble members
+2. **frac_in filtering removed 99.5% of profitable trades**: Only 52 of 10,341 tradeable contracts passed frac_in >= 0.55 on pseudo-ensemble
+3. **Marginal incremental value**: frac_in added +9.8pp hit rate on those 52 trades, but the 10,000+ excluded trades were also profitable at 86.3% hit rate
+4. **Live-backtest gap**: Real ECMWF ensemble produces frac_in >= 0.55 routinely (different spread properties from pseudo-ensemble), generating different trade populations than backtest
+5. **Edge source misidentified**: The edge is market mispricing (YES overpriced by 2-3pp), not ensemble underdispersion per se
 
-### Contract Semantics (`contracts/semantics.py`)
-- Verified against 41,343 settled Kalshi markets
-- Bracket families: 2-degree blocks tiling the integer line
-- Settlement: NWS daily high, round-half-up to whole degrees F
-- Fee formula: `ceil(0.07 * n * P * (1-P) * 100) / 100`
+V2 simplified to pure market mispricing exploitation, eliminating the ensemble dependency entirely.
 
-### Calibration (`calibration/calibrator.py`)
-- Monotone decreasing isotonic regression: higher frac_in -> lower P(YES)
-- Walk-forward expanding window validation (no look-ahead bias)
-- Bootstrap 95% CI (n=1000)
-- Bucket-conditioned variant: per-price-bucket separate isotonic maps
-- Drift monitoring: rolling 30/60/90-day windows with city and bucket alerts
+---
 
-### Station Registry (`stations/registry.py`)
-- 20 cities with exact Kalshi settlement station metadata
-- Fields: city, series (Kalshi ticker prefix), ICAO, lat, lon, IANA timezone
-- Settlement convention: LOCAL STANDARD TIME midnight-to-midnight
+## Honest Caveats
 
-### Execution Layer (`execution/`)
-- `OrderIntent`: immutable snapshot of execution intention
-- `QuoteSnapshot`: frozen orderbook state at intent creation
-- `ScoreSnapshot`: frozen scoring state (frac_in, ensemble stats)
-- `OrderExecutor`: orchestrates checks -> submission -> verification; never raises
-- `ExecutionLogger`: structured JSONL logging (intents, orders, cycles)
-- `OrderStateMachine`: CREATED -> SUBMITTED -> FILLED/REJECTED/FAILED
-- 8 market checks: freshness, two-sided, no crossed, spread, price sanity, size, balance, dedup
-
-## Sizing Research
-
-Walk-forward sizing comparison tested 16 strategies. Results:
-
-| Strategy | Sharpe | Max DD | Notes |
-|----------|--------|--------|-------|
-| Fixed $50 | 4.896 | 8.6% | **Production choice** -- simple, no p_no estimation needed |
-| Quarter-Kelly | 4.892 | 8.8% | Near-identical to fixed (p_no ~0.94-1.00 → Kelly fraction irrelevant) |
-| Proportional 5% | 4.401 | 12.3% | Compounding risk, no advantage |
-
-Fixed notional wins: same risk-adjusted return as Kelly, simpler, no probability estimation, no compounding risk.
-
-## Deployment
-
-### Prerequisites
-- WSL (Ubuntu) -- never run on Windows directly (pandas/numpy DLL scanning hangs)
-- Python 3.11+
-- Kalshi API key pair (RSA-PSS)
-
-### Installation
-```bash
-cd /mnt/c/Users/giaco/projects/universal-weather-alpha-max
-python3 -m venv .wsl_venv
-source .wsl_venv/bin/activate
-pip install -e '.[dev]'
-```
-
-### Running
-```bash
-# Dry run (full pipeline, no orders)
-python scripts/run_daemon.py --bankroll 708
-
-# Live trading
-python scripts/run_daemon.py --bankroll 708 --live
-
-# Kill daemon remotely
-python scripts/run_daemon.py --bankroll 0 --kill
-
-# Reset state
-python scripts/run_daemon.py --bankroll 0 --reset
-
-# Check status
-python scripts/run_daemon.py --bankroll 0 --status
-
-# Background with logging
-nohup python scripts/run_daemon.py --bankroll 708 --live 2>&1 | tee data/daemon/daemon.log &
-```
-
-### Configuration
-- API keys: `.env` file (KALSHI_API_KEY_ID, KALSHI_PRIVATE_KEY_PATH)
-- Trading keys: loaded from predmarket `.env` fallback (KALSHI_TRADING_KEY_PATH)
-- Strategy params: `config/remediated.py` (RemediatedConfig dataclass)
-- Deployment modes: REPLAY, SHADOW, MICRO_LIVE, LIVE
-
-## What Is Deprecated
-
-- `kde_edge` ranking (anti-predictive on real ensemble data)
-- Pseudo-ensemble machinery (from predmarket)
-- Lambda shrinkage scoring path (from predmarket hierarchical reliability)
-- All code from the old canonical predmarket signal path
-- Kelly-by-tier sizing (replaced by fixed notional)
-
-## Key Research Findings
-
-1. **Structural NO premium**: ~+1.5c/contract across all cities/seasons
-2. **`frac_in` captures genuine alpha**: Ensemble underdispersion creates systematic overpricing of YES
-3. **`kde_edge` is anti-predictive**: Within city-dates on real ensemble data
-4. **V3 interpolation**: Reduces extraction cold bias by 0.15-0.47 F per city
-5. **Fixed notional > Kelly**: No compounding risk, simpler, same risk-adjusted return
-6. **NO massively outperforms YES**: NO slope 0.998, YES slope 0.307 (from predmarket research)
-7. **Walk-forward city exclusion**: Boston and Phoenix have negative OOS PnL
+1. **Entry timing**: All results measured at D-1 7pm snapshot. Live execution timing may differ
+2. **Market evolution**: 2026-H1 shows weaker mispricing (+0.6pp vs avg +2.8pp). Edge may be shrinking
+3. **Slippage matters**: Strategy breaks even at ~1.5c slippage. Passive entry (post 1c cheaper) is critical
+4. **City concentration**: 5 cities drive most of the PnL. Excluding negative cities is important but introduces data-mining risk
+5. **Winter is weak**: Sharpe 0.97 vs Fall's 3.76. Consider reducing allocation in Dec-Feb
+6. **No AM window data**: Cannot validate morning entry. PM window is the only tested timing
+7. **NWS CLI is authoritative**: 100.0% match with Kalshi settlements. This is the real ground truth
