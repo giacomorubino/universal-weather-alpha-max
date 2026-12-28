@@ -7,6 +7,7 @@ Checks:
 3. NOAA GEFS (GFS ensemble) — AWS/Google Cloud archives
 4. Open-Meteo free ensemble API — does it have longer history than premium?
 """
+import os
 import sys
 import json
 import time
@@ -109,7 +110,7 @@ def probe_previous_runs_detail():
     print("\n  2. OPEN-METEO PREVIOUS RUNS API (deterministic history)")
     print("  " + "-" * 70)
 
-    API_KEY = "REMOVED_API_KEY_"
+    API_KEY = os.environ.get("OPEN_METEO_API_KEY", "")
     base = "https://customer-previous-runs-api.open-meteo.com/v1/forecast"
 
     models = ["ecmwf_ifs025", "gfs025", "icon_seamless", "gem_global"]

@@ -9,6 +9,7 @@ Tests:
 
 This is a READ-ONLY probe — just checking what's available.
 """
+import os
 import sys
 import json
 import time
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import httpx
 import numpy as np
 
-API_KEY = "REMOVED_API_KEY_"
+API_KEY = os.environ.get("OPEN_METEO_API_KEY", "")
 ENSEMBLE_API = "https://customer-ensemble-api.open-meteo.com/v1/ensemble"
 PREVIOUS_RUNS_API = "https://customer-previous-runs-api.open-meteo.com/v1/forecast"
 HISTORICAL_API = "https://customer-archive-api.open-meteo.com/v1/archive"

@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import numpy as np
 
+from uwam.config.env import open_meteo_api_key
 from uwam.premium.model_metadata import (
     ALL_MODELS, PRODUCTION_MODELS, ModelSpec, TemporalResolution,
 )
@@ -30,7 +31,7 @@ from uwam.premium.model_metadata import (
 logger = logging.getLogger(__name__)
 
 ENSEMBLE_API = "https://customer-ensemble-api.open-meteo.com/v1/ensemble"
-ENSEMBLE_API_KEY = "REMOVED_API_KEY_"
+ENSEMBLE_API_KEY = open_meteo_api_key()
 
 # Rate limiting
 DEFAULT_DELAY_BETWEEN_CALLS = 1.0  # seconds

@@ -11,11 +11,13 @@ from datetime import date
 import httpx
 import numpy as np
 
+from uwam.config.env import open_meteo_api_key
+
 logger = logging.getLogger(__name__)
 
 # Use premium endpoint — free endpoint is rate-limited
 ENSEMBLE_API = "https://customer-ensemble-api.open-meteo.com/v1/ensemble"
-ENSEMBLE_API_KEY = "REMOVED_API_KEY_"
+ENSEMBLE_API_KEY = open_meteo_api_key()
 
 
 def fetch_ensemble_members(

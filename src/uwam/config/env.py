@@ -32,3 +32,11 @@ def load_env(env_path: Path | None = None) -> dict[str, str]:
             env[key] = os.environ[key]
 
     return env
+
+
+def open_meteo_api_key() -> str:
+    """Open-Meteo API key: OPEN_METEO_API_KEY from the environment, else the repo's .env."""
+    key = os.environ.get("OPEN_METEO_API_KEY")
+    if key:
+        return key
+    return load_env(Path(__file__).resolve().parents[3] / ".env").get("OPEN_METEO_API_KEY", "")

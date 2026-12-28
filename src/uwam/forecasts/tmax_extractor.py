@@ -12,13 +12,14 @@ from zoneinfo import ZoneInfo
 import httpx
 import numpy as np
 
+from uwam.config.env import open_meteo_api_key
 from uwam.contracts.settlement_window import settlement_window_hours_utc
 from uwam.features.tmax_interpolation import quadratic_interp_peak
 
 logger = logging.getLogger(__name__)
 
 ENSEMBLE_API = "https://customer-ensemble-api.open-meteo.com/v1/ensemble"
-ENSEMBLE_API_KEY = "REMOVED_API_KEY_"
+ENSEMBLE_API_KEY = open_meteo_api_key()
 
 
 def extract_member_tmax_v3(

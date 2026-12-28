@@ -2,7 +2,7 @@
 
 **Date**: 2026-03-22 11:43 UTC
 **Reference**: Austin (30.1975, -97.6664), target 2026-03-23
-**API Key**: REMOVED_...
+**API Key**: read from `.env`, not stored in this repository
 
 ## Model Summary
 

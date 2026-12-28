@@ -37,11 +37,12 @@ import httpx
 import numpy as np
 import pandas as pd
 
+from uwam.config.env import open_meteo_api_key
 from uwam.stations.registry import StationRegistry
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = ROOT / "data" / "previous_runs"
-API_KEY = "REMOVED_API_KEY_"
+API_KEY = open_meteo_api_key()
 PREVIOUS_RUNS_API = "https://customer-previous-runs-api.open-meteo.com/v1/forecast"
 
 # Models available in Previous Runs (GFS NOT available — empirically verified)

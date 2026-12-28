@@ -13,6 +13,7 @@ build/
 # Environment / credentials
 .env
 .env.*
+!.env.example
 *.key
 *.pem
 
